@@ -492,7 +492,7 @@
 <body>
 
   <header class="topbar">
-    <h1>MiFitness <span class="version-badge">v3</span></h1>
+    <h1>MiFitness <span class="version-badge">v4</span></h1>
     <button class="btn-sec btn-sm" onclick="openGoalModal()">⚙ Metas</button>
   </header>
 
@@ -699,9 +699,14 @@
       <button class="btn" style="width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px;" onclick="toggleScanner()">
         📷 Escanear código de barras / QR
       </button>
-      <div id="scannerContainer" style="display:none;">
+      <div id="scannerContainer" style="display:none;margin-bottom:10px;">
         <div id="scannerBox"></div>
-        <div class="scan-status" id="scanStatus">Apunta la cámara al código del envase...</div>
+        <div class="scan-status" id="scanStatus">Apunta la cámara al código de barras...</div>
+        <div class="grid-2" style="margin-top:6px;">
+          <button type="button" class="btn-sec btn-sm" onclick="document.getElementById('scanFileInput').click()">🖼️ Leer desde foto</button>
+          <button type="button" class="btn-sec btn-sm" onclick="promptManualBarcode()">⌨ Ingresar número</button>
+        </div>
+        <input type="file" id="scanFileInput" accept="image/*" capture="environment" style="display:none;" onchange="scanFromFile(event)">
       </div>
 
       <input type="text" id="modalLibSearch" placeholder="Buscar alimento o comida guardada..." oninput="renderModalLib()">
@@ -1095,17 +1100,33 @@
         document.getElementById('scanStatus').textContent = 'No se pudo cargar el escáner. Verifica tu conexión.';
         return;
       }
-      html5QrCode = new Html5Qrcode('scannerBox');
+      const formats = (typeof Html5QrcodeSupportedFormats !== 'undefined') ? [
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.QR_CODE
+      ] : undefined;
+      html5QrCode = new Html5Qrcode('scannerBox', formats ? { formatsToSupport: formats, verbose: false } : false);
       html5QrCode.start(
         { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 240, height: 150 } },
+        {
+          fps: 12,
+          qrbox: (vw, vh) => ({
+            width: Math.min(300, Math.floor(vw * 0.88)),
+            height: Math.min(180, Math.floor(vh * 0.55))
+          }),
+          aspectRatio: 1.5
+        },
         onScanSuccess,
         () => {}
       ).then(() => {
         scannerRunning = true;
-        document.getElementById('scanStatus').textContent = 'Apunta la cámara al código de barras o QR...';
+        document.getElementById('scanStatus').textContent = 'Enfoca el código de barras (o usa Leer desde foto).';
       }).catch(() => {
-        document.getElementById('scanStatus').textContent = 'Permiso de cámara denegado o no disponible.';
+        document.getElementById('scanStatus').textContent = 'No se pudo abrir la cámara. Usa "Leer desde foto" o "Ingresar número".';
       });
     }
 
@@ -1157,6 +1178,41 @@
       } catch {
         document.getElementById('mFoodBarcode').value = code;
         statusEl.textContent = `Sin conexión para consultar (${code}). Ingresa los datos manualmente.`;
+      }
+    }
+
+    function promptManualBarcode() {
+      const code = prompt('Escribe los números del código de barras (ej. 7801234567890):');
+      if (code && code.trim()) {
+        onScanSuccess(code.trim());
+      }
+    }
+
+    async function scanFromFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const statusEl = document.getElementById('scanStatus');
+      statusEl.textContent = 'Analizando imagen...';
+      try {
+        if (scannerRunning && html5QrCode) {
+          await html5QrCode.stop().catch(() => {});
+          scannerRunning = false;
+        }
+        const formats = (typeof Html5QrcodeSupportedFormats !== 'undefined') ? [
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.QR_CODE
+        ] : undefined;
+        const fileScanner = new Html5Qrcode('scannerBox', formats ? { formatsToSupport: formats, verbose: false } : false);
+        const decoded = await fileScanner.scanFile(file, true);
+        onScanSuccess(decoded);
+      } catch {
+        statusEl.textContent = 'No se detectó un código claro en la foto. Acerca más la cámara o usa "Ingresar número".';
+      } finally {
+        event.target.value = '';
       }
     }
 
