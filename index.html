@@ -398,7 +398,7 @@
 <body>
 
   <header class="topbar">
-    <h1>MiFitness <span class="version-badge">v1</span></h1>
+    <h1>MiFitness <span class="version-badge">v2</span></h1>
     <button class="btn-sec btn-sm" onclick="openGoalModal()">⚙ Metas</button>
   </header>
 
@@ -484,6 +484,11 @@
 
     <!-- Subtab Alimentos -->
     <div id="subtab-foods">
+      <div class="card" style="padding:12px 14px;">
+        <button class="btn" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;" onclick="openScannerFromFoodsTab()">
+          📷 Escanear código de barras / QR
+        </button>
+      </div>
       <div class="card">
         <div class="card-title">Crear alimento en biblioteca</div>
         <input type="text" id="newLibName" placeholder="Nombre (ej. Marraqueta 1 unidad)">
@@ -540,17 +545,32 @@
     </div>
 
     <div class="card">
-      <div class="card-title">Registrar peso</div>
-      <div style="display:flex;gap:8px;">
-        <input type="number" step="0.1" id="weightInput" placeholder="Peso en kg (ej. 78.5)" style="margin-bottom:0;">
-        <button class="btn" onclick="saveWeight()">Guardar</button>
+      <div class="card-title">
+        <span>Sobrecarga progresiva (Powerlifting)</span>
+        <span id="plMonthLbl" style="font-size:0.75rem;color:var(--muted);font-weight:600;"></span>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Evolución de peso</div>
-      <div id="weightChartWrap" style="width:100%;overflow-x:auto;"></div>
-      <div id="weightHistory" style="margin-top:10px;font-size:0.85rem;"></div>
+      <p style="font-size:0.76rem;color:var(--muted);margin-bottom:10px;">
+        Registra peso (kg) y reps por semana (4 semanas del mes). Al cambiar de mes, la tabla se reinicia automáticamente para el nuevo ciclo.
+      </p>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:0.78rem;" id="plTable">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border);color:var(--muted);text-align:center;">
+              <th style="text-align:left;padding:6px 4px;min-width:92px;">Ejercicio</th>
+              <th style="padding:6px 2px;">Sem 1</th>
+              <th style="padding:6px 2px;">Sem 2</th>
+              <th style="padding:6px 2px;">Sem 3</th>
+              <th style="padding:6px 2px;">Sem 4</th>
+              <th style="padding:6px 2px;"></th>
+            </tr>
+          </thead>
+          <tbody id="plTableBody"></tbody>
+        </table>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <input type="text" id="newPlExercise" placeholder="Agregar ejercicio (ej. Remo con barra)" style="margin-bottom:0;font-size:0.82rem;padding:8px 10px;">
+        <button class="btn btn-sm" onclick="addPlExercise()">+ Añadir</button>
+      </div>
     </div>
 
     <div class="card">
@@ -580,7 +600,7 @@
         <button class="btn-sec btn-sm" onclick="closeFoodModal()">Cerrar</button>
       </div>
 
-      <button class="btn-sec" style="width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:6px;" onclick="toggleScanner()">
+      <button class="btn" style="width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px;" onclick="toggleScanner()">
         📷 Escanear código de barras / QR
       </button>
       <div id="scannerContainer" style="display:none;">
@@ -1471,52 +1491,109 @@
       `;
     }
 
-    function saveWeight() {
-      const w = parseFloat(document.getElementById('weightInput').value);
-      if (!w || w <= 0) return;
+    function openScannerFromFoodsTab() {
+      openFoodModal(MEALS[0]);
+      setTimeout(() => {
+        if (!scannerRunning) toggleScanner();
+      }, 150);
+    }
+
+    const DEFAULT_PL_EXERCISES = [
+      'Sentadilla',
+      'Press Banca',
+      'Peso Muerto'
+    ];
+
+    function getCurrentMonthKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function getCurrentMonthLabel() {
+      const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+      const d = new Date();
+      return `${meses[d.getMonth()]} ${d.getFullYear()}`;
+    }
+
+    function ensurePowerliftingState(s) {
+      const mk = getCurrentMonthKey();
+      if (!s.powerlifting) {
+        s.powerlifting = {
+          month: mk,
+          exercises: DEFAULT_PL_EXERCISES.map(name => ({ name, weeks: ['', '', '', ''] }))
+        };
+        saveState(s);
+        return s.powerlifting;
+      }
+      // Si cambió el mes, conservar los ejercicios pero limpiar las 4 semanas automáticamente
+      if (s.powerlifting.month !== mk) {
+        s.powerlifting.month = mk;
+        s.powerlifting.exercises = (s.powerlifting.exercises || DEFAULT_PL_EXERCISES.map(n => ({ name: n, weeks: ['', '', '', ''] })))
+          .map(ex => ({ name: ex.name, weeks: ['', '', '', ''] }));
+        saveState(s);
+      }
+      return s.powerlifting;
+    }
+
+    function updatePlCell(exIdx, weekIdx, val) {
       const s = loadState();
-      const key = getDateKey(new Date());
-      const existing = s.weights.find(x => x.date === key);
-      if (existing) existing.kg = w;
-      else s.weights.push({ date: key, kg: w });
-      s.weights.sort((a, b) => a.date.localeCompare(b.date));
+      const pl = ensurePowerliftingState(s);
+      if (pl.exercises[exIdx]) {
+        pl.exercises[exIdx].weeks[weekIdx] = val;
+        saveState(s);
+      }
+    }
+
+    function addPlExercise() {
+      const inp = document.getElementById('newPlExercise');
+      const name = (inp.value || '').trim();
+      if (!name) return;
+      const s = loadState();
+      const pl = ensurePowerliftingState(s);
+      pl.exercises.push({ name, weeks: ['', '', '', ''] });
       saveState(s);
-      document.getElementById('weightInput').value = '';
-      renderProgress();
-      showToast('Peso registrado');
+      inp.value = '';
+      renderPowerliftingTable();
+      showToast('Ejercicio añadido');
+    }
+
+    function deletePlExercise(exIdx) {
+      const s = loadState();
+      const pl = ensurePowerliftingState(s);
+      pl.exercises.splice(exIdx, 1);
+      saveState(s);
+      renderPowerliftingTable();
+    }
+
+    function renderPowerliftingTable() {
+      const s = loadState();
+      const pl = ensurePowerliftingState(s);
+      const lbl = document.getElementById('plMonthLbl');
+      if (lbl) lbl.textContent = getCurrentMonthLabel();
+      const tbody = document.getElementById('plTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = pl.exercises.map((ex, exIdx) => `
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:6px 4px;font-weight:600;color:var(--text);font-size:0.78rem;">${ex.name}</td>
+          ${[0,1,2,3].map(w => `
+            <td style="padding:4px 2px;">
+              <input type="text"
+                value="${(ex.weeks[w] || '').replace(/"/g, '&quot;')}"
+                placeholder="kg×rep"
+                onchange="updatePlCell(${exIdx}, ${w}, this.value)"
+                style="width:62px;padding:6px 4px;margin:0;font-size:0.74rem;text-align:center;border-radius:6px;border:1px solid var(--border);">
+            </td>
+          `).join('')}
+          <td style="padding:4px 2px;text-align:center;">
+            <button class="btn-del" style="font-size:0.85rem;padding:2px 4px;" onclick="deletePlExercise(${exIdx})" title="Eliminar">✕</button>
+          </td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="padding:10px;text-align:center;color:var(--muted);">Agrega tu primer ejercicio abajo.</td></tr>';
     }
 
     function renderProgress() {
       renderWeeklySummary();
-      const s = loadState();
-      const wrap = document.getElementById('weightChartWrap');
-      const hist = document.getElementById('weightHistory');
-      if (s.weights.length === 0) {
-        wrap.innerHTML = '<p style="font-size:0.85rem;color:var(--muted);">Registra tu primer peso para ver el gráfico.</p>';
-        hist.innerHTML = '';
-        return;
-      }
-      const vals = s.weights.map(x => x.kg);
-      const min = Math.min(...vals) - 1;
-      const max = Math.max(...vals) + 1;
-      const W = 320, H = 130, P = 20;
-      const pts = s.weights.map((d, i) => {
-        const x = s.weights.length === 1 ? W / 2 : P + (i / (s.weights.length - 1)) * (W - P * 2);
-        const y = H - P - ((d.kg - min) / (max - min || 1)) * (H - P * 2);
-        return { x, y, ...d };
-      });
-      const poly = pts.map(p => `${p.x},${p.y}`).join(' ');
-      wrap.innerHTML = `
-        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#F9FAFB;border-radius:10px;border:1px solid var(--border);">
-          <polyline fill="none" stroke="#374151" stroke-width="2.5" points="${poly}" />
-          ${pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="4" fill="#374151" /><text x="${p.x}" y="${p.y - 8}" font-size="9" text-anchor="middle" fill="#111827">${p.kg}</text>`).join('')}
-        </svg>
-      `;
-      hist.innerHTML = [...s.weights].reverse().slice(0, 8).map(w => `
-        <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);">
-          <span>${w.date}</span><strong>${w.kg} kg</strong>
-        </div>
-      `).join('');
+      renderPowerliftingTable();
     }
 
     function exportData() {
