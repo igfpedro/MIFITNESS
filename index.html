@@ -492,7 +492,7 @@
 <body>
 
   <header class="topbar">
-    <h1>MiFitness <span class="version-badge">v4</span></h1>
+    <h1>MiFitness <span class="version-badge">v5</span></h1>
     <button class="btn-sec btn-sm" onclick="openGoalModal()">⚙ Metas</button>
   </header>
 
@@ -701,6 +701,7 @@
       </button>
       <div id="scannerContainer" style="display:none;margin-bottom:10px;">
         <div id="scannerBox"></div>
+        <video id="nativeVideo" playsinline muted style="display:none;width:100%;max-height:240px;object-fit:cover;border-radius:12px;border:1px solid var(--border);background:#000;"></video>
         <div class="scan-status" id="scanStatus">Apunta la cámara al código de barras...</div>
         <div class="grid-2" style="margin-top:6px;">
           <button type="button" class="btn-sec btn-sm" onclick="document.getElementById('scanFileInput').click()">🖼️ Leer desde foto</button>
@@ -1086,8 +1087,23 @@
       document.getElementById('quickPreview').textContent = `${sc.cal} kcal · P:${sc.prot}g C:${sc.carb}g G:${sc.fat}g`;
     }
 
-    /* Scanner */
-    function toggleScanner() {
+    /* Scanner (Motor nativo BarcodeDetector + respaldo html5-qrcode) */
+    let nativeStream = null;
+    let nativeRafId = null;
+
+    async function getNativeDetector() {
+      if (!('BarcodeDetector' in window)) return null;
+      try {
+        const supported = await BarcodeDetector.getSupportedFormats();
+        const desired = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'];
+        const active = desired.filter(f => supported.includes(f));
+        return new BarcodeDetector({ formats: active.length ? active : supported });
+      } catch {
+        try { return new BarcodeDetector(); } catch { return null; }
+      }
+    }
+
+    async function toggleScanner() {
       const container = document.getElementById('scannerContainer');
       if (scannerRunning) {
         stopScanner();
@@ -1095,11 +1111,59 @@
         return;
       }
       container.style.display = 'block';
-      document.getElementById('scanStatus').textContent = 'Iniciando cámara...';
+      const statusEl = document.getElementById('scanStatus');
+      const videoEl = document.getElementById('nativeVideo');
+      const boxEl = document.getElementById('scannerBox');
+      statusEl.textContent = 'Iniciando cámara...';
+
+      // 1) Intentar primero el motor nativo de Chrome/Android (mucho más rápido y preciso en envases curvos)
+      const detector = await getNativeDetector();
+      if (detector && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          boxEl.style.display = 'none';
+          videoEl.style.display = 'block';
+          nativeStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              focusMode: { ideal: 'continuous' }
+            }
+          });
+          videoEl.srcObject = nativeStream;
+          await videoEl.play();
+          scannerRunning = true;
+          statusEl.textContent = 'Motor nativo activo. Enfoca el código de barras...';
+
+          const scanLoop = async () => {
+            if (!scannerRunning || !nativeStream) return;
+            try {
+              const codes = await detector.detect(videoEl);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                const val = codes[0].rawValue;
+                stopScanner();
+                onScanSuccess(val);
+                return;
+              }
+            } catch {}
+            nativeRafId = requestAnimationFrame(scanLoop);
+          };
+          nativeRafId = requestAnimationFrame(scanLoop);
+          return;
+        } catch {
+          // Si falla getUserMedia nativo, caer al respaldo html5-qrcode
+          videoEl.style.display = 'none';
+          boxEl.style.display = 'block';
+        }
+      }
+
+      // 2) Respaldo: html5-qrcode
       if (typeof Html5Qrcode === 'undefined') {
-        document.getElementById('scanStatus').textContent = 'No se pudo cargar el escáner. Verifica tu conexión.';
+        statusEl.textContent = 'Escáner no disponible. Usa "Leer desde foto" o "Ingresar número".';
         return;
       }
+      boxEl.style.display = 'block';
+      videoEl.style.display = 'none';
       const formats = (typeof Html5QrcodeSupportedFormats !== 'undefined') ? [
         Html5QrcodeSupportedFormats.EAN_13,
         Html5QrcodeSupportedFormats.EAN_8,
@@ -1124,23 +1188,34 @@
         () => {}
       ).then(() => {
         scannerRunning = true;
-        document.getElementById('scanStatus').textContent = 'Enfoca el código de barras (o usa Leer desde foto).';
+        statusEl.textContent = 'Enfoca el código de barras (o usa Leer desde foto).';
       }).catch(() => {
-        document.getElementById('scanStatus').textContent = 'No se pudo abrir la cámara. Usa "Leer desde foto" o "Ingresar número".';
+        statusEl.textContent = 'No se pudo abrir la cámara. Usa "Leer desde foto" o "Ingresar número".';
       });
     }
 
     function stopScanner() {
-      if (html5QrCode && scannerRunning) {
-        html5QrCode.stop().then(() => {
-          html5QrCode.clear();
-          scannerRunning = false;
-        }).catch(() => {
-          scannerRunning = false;
-        });
+      scannerRunning = false;
+      if (nativeRafId) {
+        cancelAnimationFrame(nativeRafId);
+        nativeRafId = null;
       }
-      const container = document.getElementById('scannerContainer');
-      if (container) container.style.display = 'none';
+      if (nativeStream) {
+        nativeStream.getTracks().forEach(t => t.stop());
+        nativeStream = null;
+      }
+      const videoEl = document.getElementById('nativeVideo');
+      if (videoEl) {
+        videoEl.srcObject = null;
+        videoEl.style.display = 'none';
+      }
+      if (html5QrCode) {
+        try {
+          html5QrCode.stop().then(() => html5QrCode.clear()).catch(() => {});
+        } catch {}
+      }
+      const boxEl = document.getElementById('scannerBox');
+      if (boxEl) boxEl.style.display = 'block';
     }
 
     async function onScanSuccess(decodedText) {
@@ -1197,6 +1272,15 @@
         if (scannerRunning && html5QrCode) {
           await html5QrCode.stop().catch(() => {});
           scannerRunning = false;
+        }
+        const detector = await getNativeDetector();
+        if (detector) {
+          const bmp = await createImageBitmap(file);
+          const codes = await detector.detect(bmp);
+          if (codes && codes.length > 0 && codes[0].rawValue) {
+            onScanSuccess(codes[0].rawValue);
+            return;
+          }
         }
         const formats = (typeof Html5QrcodeSupportedFormats !== 'undefined') ? [
           Html5QrcodeSupportedFormats.EAN_13,

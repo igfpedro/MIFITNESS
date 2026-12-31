@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mifitness-v4';
+const CACHE_NAME = 'mifitness-v5';
 const ASSETS = [
   './',
   './index.html',
