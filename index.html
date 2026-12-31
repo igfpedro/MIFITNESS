@@ -492,7 +492,7 @@
 <body>
 
   <header class="topbar">
-    <h1>MiFitness <span class="version-badge">v5</span></h1>
+    <h1>MiFitness <span class="version-badge">v6</span></h1>
     <button class="btn-sec btn-sm" onclick="openGoalModal()">⚙ Metas</button>
   </header>
 
@@ -710,8 +710,13 @@
         <input type="file" id="scanFileInput" accept="image/*" capture="environment" style="display:none;" onchange="scanFromFile(event)">
       </div>
 
-      <input type="text" id="modalLibSearch" placeholder="Buscar alimento o comida guardada..." oninput="renderModalLib()">
-      <div id="modalLibList" style="max-height:150px;overflow-y:auto;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input type="text" id="modalLibSearch" placeholder="Buscar en tu biblioteca y bases externas..." style="margin-bottom:0;flex:1;" oninput="renderModalLib()">
+        <button type="button" class="btn btn-sm" onclick="searchAllDatabases()">🔍 Buscar</button>
+      </div>
+      <div id="onlineSearchStatus" style="font-size:0.74rem;color:var(--muted);margin-bottom:6px;display:none;"></div>
+      <div id="modalLibList" style="max-height:200px;overflow-y:auto;margin-bottom:10px;"></div>
+      <div id="onlineSearchResults" style="max-height:220px;overflow-y:auto;margin-bottom:10px;"></div>
 
       <div id="qtyAdjustBox" style="display:none;margin-bottom:12px;">
         <div style="margin-bottom:8px;">
@@ -1218,42 +1223,178 @@
       if (boxEl) boxEl.style.display = 'block';
     }
 
+    /* Búsqueda simultánea en múltiples bases de datos (Local + Open Food Facts Global + Chile + USDA FoodData Central) */
+    const USDA_API_KEY = 'DEMO_KEY'; // Clave pública de pruebas; gratis y sin tarjeta
+
+    async function fetchOFFBarcode(host, code) {
+      const res = await fetch(`https://${host}/api/v2/product/${encodeURIComponent(code)}.json`);
+      const data = await res.json();
+      if (data && data.status === 1 && data.product) {
+        const p = data.product;
+        const n = p.nutriments || {};
+        const name = p.product_name_es || p.product_name || p.brands || `Producto ${code}`;
+        const cal = Math.round(n['energy-kcal_100g'] || n['energy-kcal_serving'] || 0);
+        const prot = round1(n['proteins_100g'] || 0);
+        const carb = round1(n['carbohydrates_100g'] || 0);
+        const fat = round1(n['fat_100g'] || 0);
+        return { name, cal, prot, carb, fat, baseGrams: 100, source: host.includes('cl.') ? 'OFF Chile' : 'OFF Global', barcode: code };
+      }
+      return null;
+    }
+
+    async function fetchUSDABarcode(code) {
+      const url = `https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(code)}&pageSize=3&api_key=${USDA_API_KEY}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data && data.foods && data.foods.length > 0) {
+        const f = data.foods.find(x => (x.gtinUpc || '').replace(/^0+/, '') === code.replace(/^0+/, '')) || data.foods[0];
+        const getN = (id) => {
+          const item = (f.foodNutrients || []).find(n => n.nutrientId === id);
+          return item ? Number(item.value) || 0 : 0;
+        };
+        return {
+          name: f.description || `Producto ${code}`,
+          cal: Math.round(getN(1008)),
+          prot: round1(getN(1003)),
+          carb: round1(getN(1005)),
+          fat: round1(getN(1004)),
+          baseGrams: 100,
+          source: 'USDA FoodData',
+          barcode: code
+        };
+      }
+      return null;
+    }
+
     async function onScanSuccess(decodedText) {
       stopScanner();
       const code = decodedText.trim();
       const statusEl = document.getElementById('scanStatus');
       document.getElementById('scannerContainer').style.display = 'block';
-      statusEl.textContent = `Código leído: ${code}. Buscando producto...`;
+      statusEl.textContent = `Código leído: ${code}. Buscando en todas las bases simultáneamente...`;
 
+      // 1) Memoria local primero
       const s = loadState();
       const localMatch = s.library.find(i => i.barcode === code);
       if (localMatch) {
         fillQuickFood(localMatch, code);
-        statusEl.textContent = `Encontrado en tu biblioteca: ${localMatch.name}`;
+        statusEl.textContent = `Encontrado en tu biblioteca local: ${localMatch.name}`;
         return;
       }
 
-      try {
-        const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`);
-        const data = await res.json();
-        if (data && data.status === 1 && data.product) {
-          const p = data.product;
-          const n = p.nutriments || {};
-          const name = p.product_name_es || p.product_name || p.brands || `Producto ${code}`;
-          const cal = Math.round(n['energy-kcal_100g'] || n['energy-kcal_serving'] || 0);
-          const prot = round1(n['proteins_100g'] || 0);
-          const carb = round1(n['carbohydrates_100g'] || 0);
-          const fat = round1(n['fat_100g'] || 0);
-          fillQuickFood({ name, cal, prot, carb, fat, baseGrams: 100 }, code);
-          statusEl.textContent = 'Datos cargados (base 100g). Ajusta los gramos o porciones abajo.';
-        } else {
-          document.getElementById('mFoodBarcode').value = code;
-          statusEl.textContent = `No encontrado en Open Food Facts (${code}). Ingresa los datos abajo y se guardará.`;
-        }
-      } catch {
+      // 2) Consulta en paralelo a Open Food Facts Chile, Global y USDA FoodData Central
+      const results = await Promise.allSettled([
+        fetchOFFBarcode('cl.openfoodfacts.org', code),
+        fetchOFFBarcode('world.openfoodfacts.org', code),
+        fetchUSDABarcode(code)
+      ]);
+
+      const found = results
+        .filter(r => r.status === 'fulfilled' && r.value && r.value.name)
+        .map(r => r.value);
+
+      if (found.length > 0) {
+        // Priorizar el primero que tenga calorías > 0
+        const best = found.find(x => x.cal > 0) || found[0];
+        fillQuickFood(best, code);
+        statusEl.textContent = `Encontrado en ${best.source} (base 100g). Ajusta los gramos o porciones abajo.`;
+      } else {
         document.getElementById('mFoodBarcode').value = code;
-        statusEl.textContent = `Sin conexión para consultar (${code}). Ingresa los datos manualmente.`;
+        statusEl.textContent = `Código ${code} no encontrado en OFF ni USDA. Agrégalo manual abajo y quedará guardado para futuros escaneos.`;
       }
+    }
+
+    async function searchAllDatabases() {
+      const q = (document.getElementById('modalLibSearch').value || '').trim();
+      const statusEl = document.getElementById('onlineSearchStatus');
+      const resEl = document.getElementById('onlineSearchResults');
+      if (!q) return;
+
+      statusEl.style.display = 'block';
+      statusEl.textContent = `Buscando "${q}" en Open Food Facts (Global + Chile) y USDA simultáneamente...`;
+      resEl.innerHTML = '';
+
+      const offSearch = async (host, label) => {
+        const url = `https://${host}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=6`;
+        const res = await fetch(url);
+        const data = await res.json();
+        return (data.products || []).map(p => {
+          const n = p.nutriments || {};
+          return {
+            name: (p.product_name_es || p.product_name || p.brands || '').trim(),
+            brand: (p.brands || '').split(',')[0].trim(),
+            cal: Math.round(n['energy-kcal_100g'] || n['energy-kcal_serving'] || 0),
+            prot: round1(n['proteins_100g'] || 0),
+            carb: round1(n['carbohydrates_100g'] || 0),
+            fat: round1(n['fat_100g'] || 0),
+            baseGrams: 100,
+            barcode: p.code || '',
+            source: label
+          };
+        }).filter(x => x.name);
+      };
+
+      const usdaSearch = async () => {
+        const url = `https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(q)}&pageSize=6&api_key=${USDA_API_KEY}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        return (data.foods || []).map(f => {
+          const getN = (id) => {
+            const item = (f.foodNutrients || []).find(n => n.nutrientId === id);
+            return item ? Number(item.value) || 0 : 0;
+          };
+          return {
+            name: (f.description || '').trim(),
+            brand: (f.brandOwner || '').trim(),
+            cal: Math.round(getN(1008)),
+            prot: round1(getN(1003)),
+            carb: round1(getN(1005)),
+            fat: round1(getN(1004)),
+            baseGrams: 100,
+            barcode: f.gtinUpc || '',
+            source: 'USDA'
+          };
+        }).filter(x => x.name);
+      };
+
+      const settled = await Promise.allSettled([
+        offSearch('cl.openfoodfacts.org', 'OFF Chile'),
+        offSearch('world.openfoodfacts.org', 'OFF Global'),
+        usdaSearch()
+      ]);
+
+      const all = [];
+      const seen = new Set();
+      settled.forEach(r => {
+        if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+          r.value.forEach(item => {
+            const key = `${item.name.toLowerCase()}|${item.cal}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              all.push(item);
+            }
+          });
+        }
+      });
+
+      if (all.length === 0) {
+        statusEl.textContent = 'Sin resultados externos. Puedes agregarlo manualmente abajo.';
+        return;
+      }
+
+      statusEl.textContent = `${all.length} resultados combinados (base 100g):`;
+      resEl.innerHTML = all.slice(0, 15).map((item, idx) => {
+        const safeJson = JSON.stringify(item).replace(/"/g, '&quot;');
+        return `
+          <div class="lib-item" style="cursor:pointer;" onclick="selectLibForAdd(${safeJson})">
+            <div>
+              <strong>${item.name}</strong>
+              <small>${item.source}${item.brand ? ' · ' + item.brand : ''} · ${item.cal} kcal (P:${item.prot}g C:${item.carb}g G:${item.fat}g)</small>
+            </div>
+            <button type="button" class="btn-sec btn-sm">Elegir</button>
+          </div>
+        `;
+      }).join('');
     }
 
     function promptManualBarcode() {
