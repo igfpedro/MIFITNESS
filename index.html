@@ -375,6 +375,100 @@
       min-height: 18px;
     }
 
+
+    /* Donut & Macro Summary (MyFitnessPal style in White & Gray) */
+    .mfp-summary-card {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .mfp-donut-wrap {
+      position: relative;
+      width: 82px;
+      height: 82px;
+      flex-shrink: 0;
+    }
+    .mfp-donut-svg {
+      width: 82px;
+      height: 82px;
+      transform: rotate(-90deg);
+    }
+    .mfp-donut-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .mfp-donut-center .cal-val { font-size: 1.05rem; font-weight: 800; color: var(--text); line-height: 1.05; }
+    .mfp-donut-center .cal-lbl { font-size: 0.68rem; color: var(--muted); }
+    .mfp-macros-row {
+      flex: 1;
+      display: flex;
+      justify-content: space-around;
+      text-align: center;
+      gap: 6px;
+    }
+    .mfp-macro-col .m-pct { font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+    .mfp-macro-col .m-val { font-size: 0.96rem; font-weight: 700; color: var(--text); margin: 2px 0; }
+    .mfp-macro-col .m-lbl { font-size: 0.68rem; color: var(--muted); }
+    .mfp-action-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .mfp-field-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.88rem;
+    }
+    .mfp-field-row input, .mfp-field-row select {
+      width: 118px;
+      margin-bottom: 0;
+      text-align: right;
+      font-weight: 700;
+      padding: 7px 10px;
+    }
+    .mfp-meal-sub {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 500;
+      margin-top: 2px;
+    }
+    .mfp-recipe-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+      gap: 10px;
+    }
+    .mfp-recipe-item .r-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+    }
+    .mfp-circle-check {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.8px solid #9CA3AF;
+      flex-shrink: 0;
+    }
+
     /* Toast */
     .toast {
       position: fixed;
@@ -398,7 +492,7 @@
 <body>
 
   <header class="topbar">
-    <h1>MiFitness <span class="version-badge">v2</span></h1>
+    <h1>MiFitness <span class="version-badge">v3</span></h1>
     <button class="btn-sec btn-sm" onclick="openGoalModal()">⚙ Metas</button>
   </header>
 
@@ -469,8 +563,10 @@
 
   <!-- DIARIO -->
   <section class="view" id="view-diario">
-    <div class="diary-toolbar">
-      <button class="btn-sec btn-sm" style="flex:1;" onclick="copyPreviousDay()">⎘ Copiar día anterior</button>
+    <div class="mfp-summary-card" id="diarySummaryCard"></div>
+    <div class="mfp-action-pair">
+      <button class="btn-sec btn-sm" onclick="copyPreviousDay()">⎘ Copiar ayer</button>
+      <button class="btn-sec btn-sm" onclick="openGoalModal()">✎ Editar metas</button>
     </div>
     <div id="mealsContainer"></div>
   </section>
@@ -611,23 +707,24 @@
       <input type="text" id="modalLibSearch" placeholder="Buscar alimento o comida guardada..." oninput="renderModalLib()">
       <div id="modalLibList" style="max-height:150px;overflow-y:auto;margin-bottom:10px;"></div>
 
-      <div id="qtyAdjustBox" class="mult-box" style="display:none;">
-        <div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;" id="qtyItemTitle">Ajustar cantidad</div>
-        <div class="grid-2">
-          <div>
-            <label class="field-lbl">Modo</label>
-            <select id="qtyMode" onchange="updateQtyPreview()">
-              <option value="mult">Porciones (x)</option>
-              <option value="grams">Gramos (g)</option>
-            </select>
-          </div>
-          <div>
-            <label class="field-lbl" id="qtyValLbl">Cantidad</label>
-            <input type="number" step="0.1" min="0.1" id="qtyVal" value="1" oninput="updateQtyPreview()">
-          </div>
+      <div id="qtyAdjustBox" style="display:none;margin-bottom:12px;">
+        <div style="margin-bottom:8px;">
+          <div style="font-size:1.05rem;font-weight:800;color:var(--text);" id="qtyItemTitle">Alimento</div>
+          <div style="font-size:0.78rem;color:var(--muted);" id="qtyItemSub">Porción base</div>
         </div>
-        <div class="mult-preview" id="qtyPreview">0 kcal · P:0g C:0g G:0g</div>
-        <button class="btn" style="width:100%;margin-top:8px;" onclick="confirmAddSelected()">Agregar esta cantidad</button>
+        <div class="mfp-field-row">
+          <span>Tamaño de la ración</span>
+          <select id="qtyMode" onchange="updateQtyPreview()">
+            <option value="grams">1 gr</option>
+            <option value="mult">1 porción</option>
+          </select>
+        </div>
+        <div class="mfp-field-row" style="border-bottom:none;margin-bottom:6px;">
+          <span id="qtyValLbl">Número de raciones</span>
+          <input type="number" step="0.1" min="0.1" id="qtyVal" value="1" oninput="updateQtyPreview()">
+        </div>
+        <div class="mfp-summary-card" id="qtyDonutCard"></div>
+        <button class="btn" style="width:100%;" onclick="confirmAddSelected()">✓ Añadir alimento</button>
       </div>
 
       <hr style="border:none;border-top:1px solid var(--border);margin:10px 0;">
@@ -702,6 +799,25 @@
       <label class="field-lbl">Fecha destino</label>
       <input type="date" id="dupTargetDate">
       <button class="btn" style="width:100%;margin-top:6px;" onclick="confirmDuplicateMeal()">Duplicar comida</button>
+    </div>
+  </div>
+
+  <!-- MODAL VER / EDITAR RECETA -->
+  <div class="modal" id="editRecipeModal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3>Editar comida</h3>
+        <button class="btn-sec btn-sm" onclick="closeModal('editRecipeModal')">Cerrar</button>
+      </div>
+      <label class="field-lbl">Nombre de la comida</label>
+      <input type="text" id="erName" style="font-weight:700;font-size:1rem;">
+      <div class="mfp-summary-card" id="erDonutCard"></div>
+      <div style="font-size:0.84rem;font-weight:700;margin:8px 0 6px;">Artículos de la comida</div>
+      <div id="erItemsList" style="margin-bottom:12px;"></div>
+      <div class="grid-2">
+        <button class="btn-sec" onclick="addRecipeToDayFromModal()">+ Agregar a Hoy</button>
+        <button class="btn" onclick="saveEditedRecipe()">✓ Guardar</button>
+      </div>
     </div>
   </div>
 
@@ -784,6 +900,52 @@
       const m = String(d.getMonth() + 1).padStart(2, '0');
       const day = String(d.getDate()).padStart(2, '0');
       return `${y}-${m}-${day}`;
+    }
+
+    function renderMacroDonutHTML(cal, prot, carb, fat) {
+      const pCal = (Number(prot) || 0) * 4;
+      const cCal = (Number(carb) || 0) * 4;
+      const fCal = (Number(fat) || 0) * 9;
+      const sum = pCal + cCal + fCal;
+      const pPct = sum > 0 ? Math.round((pCal / sum) * 100) : 0;
+      const fPct = sum > 0 ? Math.round((fCal / sum) * 100) : 0;
+      const cPct = sum > 0 ? Math.max(0, 100 - pPct - fPct) : 0;
+      const r = 34;
+      const circ = 2 * Math.PI * r;
+      const cLen = (cPct / 100) * circ;
+      const fLen = (fPct / 100) * circ;
+      const pLen = (pPct / 100) * circ;
+      return `
+        <div class="mfp-donut-wrap">
+          <svg class="mfp-donut-svg" viewBox="0 0 82 82">
+            <circle cx="41" cy="41" r="${r}" fill="none" stroke="#E5E7EB" stroke-width="7"></circle>
+            ${cLen > 0 ? `<circle cx="41" cy="41" r="${r}" fill="none" stroke="#6B7280" stroke-width="7" stroke-dasharray="${cLen} ${circ}" stroke-dashoffset="0"></circle>` : ''}
+            ${fLen > 0 ? `<circle cx="41" cy="41" r="${r}" fill="none" stroke="#9CA3AF" stroke-width="7" stroke-dasharray="${fLen} ${circ}" stroke-dashoffset="${-cLen}"></circle>` : ''}
+            ${pLen > 0 ? `<circle cx="41" cy="41" r="${r}" fill="none" stroke="#1F2937" stroke-width="7" stroke-dasharray="${pLen} ${circ}" stroke-dashoffset="${-(cLen + fLen)}"></circle>` : ''}
+          </svg>
+          <div class="mfp-donut-center">
+            <div class="cal-val">${Math.round(cal)}</div>
+            <div class="cal-lbl">cal</div>
+          </div>
+        </div>
+        <div class="mfp-macros-row">
+          <div class="mfp-macro-col">
+            <div class="m-pct">${cPct} %</div>
+            <div class="m-val">${round1(carb)} g</div>
+            <div class="m-lbl">Carbos</div>
+          </div>
+          <div class="mfp-macro-col">
+            <div class="m-pct">${fPct} %</div>
+            <div class="m-val">${round1(fat)} g</div>
+            <div class="m-lbl">Grasas</div>
+          </div>
+          <div class="mfp-macro-col">
+            <div class="m-pct">${pPct} %</div>
+            <div class="m-val">${round1(prot)} g</div>
+            <div class="m-lbl">Proteínas</div>
+          </div>
+        </div>
+      `;
     }
 
     function round1(v) { return Math.round((Number(v) || 0) * 10) / 10; }
@@ -877,10 +1039,12 @@
       selectedLibItem = item;
       document.getElementById('qtyAdjustBox').style.display = 'block';
       document.getElementById('qtyItemTitle').textContent = item.name;
+      const bg = item.baseGrams || 100;
+      document.getElementById('qtyItemSub').textContent = item.portion ? `Base: ${item.portion} (${bg} g)` : `Base: ${bg} g`;
       const modeSel = document.getElementById('qtyMode');
       const valInp = document.getElementById('qtyVal');
-      modeSel.value = 'mult';
-      valInp.value = '1';
+      modeSel.value = item.isRecipe ? 'mult' : 'grams';
+      valInp.value = item.isRecipe ? '1' : bg;
       updateQtyPreview();
     }
 
@@ -888,10 +1052,9 @@
       if (!selectedLibItem) return;
       const mode = document.getElementById('qtyMode').value;
       const val = document.getElementById('qtyVal').value;
-      const bg = selectedLibItem.baseGrams || 100;
-      document.getElementById('qtyValLbl').textContent = mode === 'grams' ? `Gramos (base ${bg}g)` : 'Porciones (x)';
       const sc = scaleFood(selectedLibItem, mode, val);
-      document.getElementById('qtyPreview').textContent = `${sc.cal} kcal · P:${sc.prot}g C:${sc.carb}g G:${sc.fat}g`;
+      document.getElementById('qtyValLbl').textContent = mode === 'grams' ? 'Número de gramos' : 'Número de raciones';
+      document.getElementById('qtyDonutCard').innerHTML = renderMacroDonutHTML(sc.cal, sc.prot, sc.carb, sc.fat);
     }
 
     function confirmAddSelected() {
@@ -1413,18 +1576,89 @@
       showToast(`Agregada a ${targetMeal}`);
     }
 
+    let editingRecipeIdx = null;
+
+    function openEditRecipeModal(idx) {
+      const s = loadState();
+      const r = s.recipes[idx];
+      if (!r) return;
+      editingRecipeIdx = idx;
+      document.getElementById('erName').value = r.name || '';
+      renderEditRecipeModalBody(r);
+      openModal('editRecipeModal');
+    }
+
+    function renderEditRecipeModalBody(r) {
+      document.getElementById('erDonutCard').innerHTML = renderMacroDonutHTML(r.cal, r.prot, r.carb, r.fat);
+      const items = r.items || [];
+      document.getElementById('erItemsList').innerHTML = items.map((it, iIdx) => `
+        <div class="mfp-recipe-item">
+          <div class="r-left">
+            <div class="mfp-circle-check"></div>
+            <div>
+              <strong style="font-size:0.88rem;color:var(--text);">${it.name}</strong>
+              <small style="display:block;color:var(--muted);font-size:0.74rem;">${it.detail || it.portion || '1 porción'}</small>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong style="font-size:0.88rem;">${Math.round(it.cal)}</strong>
+            <button class="btn-del" onclick="removeItemFromEditingRecipe(${iIdx})">✕</button>
+          </div>
+        </div>
+      `).join('') || '<p style="font-size:0.82rem;color:var(--muted);">Sin artículos detallados.</p>';
+    }
+
+    function removeItemFromEditingRecipe(iIdx) {
+      const s = loadState();
+      const r = s.recipes[editingRecipeIdx];
+      if (!r || !r.items) return;
+      r.items.splice(iIdx, 1);
+      const tot = r.items.reduce((acc, i) => ({
+        cal: acc.cal + (Number(i.cal) || 0),
+        prot: acc.prot + (Number(i.prot) || 0),
+        carb: acc.carb + (Number(i.carb) || 0),
+        fat: acc.fat + (Number(i.fat) || 0)
+      }), { cal: 0, prot: 0, carb: 0, fat: 0 });
+      r.cal = Math.round(tot.cal);
+      r.prot = round1(tot.prot);
+      r.carb = round1(tot.carb);
+      r.fat = round1(tot.fat);
+      r.portion = `${r.items.length} ítems`;
+      saveState(s);
+      renderEditRecipeModalBody(r);
+      renderRecipes();
+    }
+
+    function saveEditedRecipe() {
+      if (editingRecipeIdx === null) return;
+      const s = loadState();
+      const r = s.recipes[editingRecipeIdx];
+      if (!r) return;
+      r.name = document.getElementById('erName').value.trim() || r.name;
+      saveState(s);
+      closeModal('editRecipeModal');
+      renderRecipes();
+      showToast('Comida actualizada');
+    }
+
+    function addRecipeToDayFromModal() {
+      if (editingRecipeIdx === null) return;
+      addRecipeToCurrentDay(editingRecipeIdx);
+      closeModal('editRecipeModal');
+    }
+
     function renderRecipes() {
       const s = loadState();
       const el = document.getElementById('recipesList');
       el.innerHTML = (s.recipes || []).map((r, idx) => `
-        <div class="lib-item">
+        <div class="lib-item" style="cursor:pointer;" onclick="openEditRecipeModal(${idx})">
           <div>
             <strong>${r.name}</strong>
-            <small>${r.portion} · ${r.cal} kcal (P:${r.prot}g C:${r.carb}g G:${r.fat}g)</small>
+            <small>${r.portion} · ${r.cal} kcal (C:${r.carb}g · G:${r.fat}g · P:${r.prot}g)</small>
           </div>
           <div style="display:flex;gap:4px;align-items:center;">
-            <button class="btn-sec btn-sm" onclick="addRecipeToCurrentDay(${idx})">+ Hoy</button>
-            <button class="btn-del" onclick="deleteRecipe(${idx})">✕</button>
+            <button class="btn-sec btn-sm" onclick="event.stopPropagation();addRecipeToCurrentDay(${idx})">+ Hoy</button>
+            <button class="btn-del" onclick="event.stopPropagation();deleteRecipe(${idx})">✕</button>
           </div>
         </div>
       `).join('') || '<p style="font-size:0.85rem;color:var(--muted);">No tienes comidas/recetas guardadas.</p>';
@@ -1638,8 +1872,12 @@
 
       MEALS.forEach(meal => {
         const items = (day.meals && day.meals[meal]) || [];
-        const mealCal = items.reduce((sum, i) => sum + (Number(i.cal) || 0), 0);
+        let mealCal = 0, mealProt = 0, mealCarb = 0, mealFat = 0;
         items.forEach(i => {
+          mealCal += Number(i.cal) || 0;
+          mealProt += Number(i.prot) || 0;
+          mealCarb += Number(i.carb) || 0;
+          mealFat += Number(i.fat) || 0;
           totalCal += Number(i.cal) || 0;
           totalProt += Number(i.prot) || 0;
           totalCarb += Number(i.carb) || 0;
@@ -1650,11 +1888,12 @@
         card.className = 'card meal-card';
         card.innerHTML = `
           <div class="meal-head">
-            <div class="meal-head-left">
-              <h3>${meal}</h3>
+            <div>
+              <h3>${meal.toUpperCase()}</h3>
+              <div class="mfp-meal-sub">C ${round1(mealCarb)}g · G ${round1(mealFat)}g · P ${round1(mealProt)}g</div>
             </div>
             <div class="meal-head-right">
-              <span>${Math.round(mealCal)} kcal</span>
+              <span>${Math.round(mealCal)} cal</span>
               <div class="meal-actions">
                 <button class="btn-ghost" title="Guardar como receta" onclick="saveMealAsRecipe('${meal}')">Guardar</button>
                 <button class="btn-ghost" title="Duplicar comida" onclick="openDuplicateMealModal('${meal}')">Duplicar</button>
@@ -1677,6 +1916,11 @@
         `;
         mealsContainer.appendChild(card);
       });
+
+      const diarySum = document.getElementById('diarySummaryCard');
+      if (diarySum) {
+        diarySum.innerHTML = renderMacroDonutHTML(totalCal, totalProt, totalCarb, totalFat);
+      }
 
       const rem = s.goals.cal - totalCal;
       document.getElementById('sumRem').textContent = Math.round(rem);
